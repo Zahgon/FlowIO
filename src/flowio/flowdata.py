@@ -20,10 +20,7 @@ except NameError:
 
 
 def _next_power_of_2(x):
-    if x == 0:
-        return 1
-    else:
-        return 2 ** (x - 1).bit_length()
+    pass
 
 
 class FlowData(object):
@@ -312,162 +309,32 @@ class FlowData(object):
 
     def __read_bytes(self, offset, start, stop):
         """Read in bytes from start to stop inclusive."""
-        self._fh.seek(offset + start)
-
-        data = self._fh.read(stop - start + 1)
-
-        return data
+        pass
 
     def __parse_header(self, offset):
         """
         Parse the FlowData FCS file at the offset (supporting multiple
         data segments in a file
         """
-        header = dict()
-        header['version'] = self.__read_bytes(offset, 3, 5).decode()
-        header['text_start'] = int(self.__read_bytes(offset, 10, 17))
-        header['text_stop'] = int(self.__read_bytes(offset, 18, 25))
-        header['data_start'] = int(self.__read_bytes(offset, 26, 33))
-        header['data_stop'] = int(self.__read_bytes(offset, 34, 41))
-        try:
-            header['analysis_start'] = int(self.__read_bytes(offset, 42, 49))
-        except ValueError:
-            header['analysis_start'] = -1
-        try:
-            header['analysis_stop'] = int(self.__read_bytes(offset, 50, 57))
-        except ValueError:
-            header['analysis_stop'] = -1
-
-        return header
+        pass
 
     def __parse_text(self, offset, start, stop):
         """return parsed text segment of FCS file"""
-        num_items = (stop - start + 1)
-        self._fh.seek(offset + start)
-        tmp = array.array('b')
-        tmp.fromfile(self._fh, int(num_items))
-        tmp = tmp.tobytes()
-
-        try:
-            # try UTF-8 first
-            tmp = tmp.decode()
-        except UnicodeDecodeError:
-            # next best guess is Latin-1, if not that either, we throw the exception
-            tmp = tmp.decode("ISO-8859-1")
-        return self.__parse_pairs(tmp)
+        pass
 
     def __parse_analysis(self, offset, start, stop):
         """return parsed analysis segment of FCS file"""
-        if start == stop:
-            return {}
-        else:
-            # FCS standard states:
-            #    The ANALYSIS segment has the same structure as the TEXT
-            #    segment; i.e., it consists of a series of keyword-value
-            #    pairs. There are no required keywords for the ANALYSIS
-            #    segment.
-            # So we'll use the __parse_text method to parse this section.
-            return self.__parse_text(offset, start, stop)
+        pass
 
     def __parse_data(self, offset, start, stop, text):
         """
         Return array of data segment of FCS file
         """
-        data_type = text['datatype']
-        mode = text['mode']
-
-        # FlowData only supports list mode data ('l')
-        # Values 'c' & 'u' are deprecated in FCS 3.1 and
-        # correspond to correlated multivariate histogram ('c')
-        # and uncorrelated univariate histogram ('u') data.
-        if mode == 'c' or mode == 'u':
-            self._fh.close()
-            raise NotImplementedError(
-                "FCS data stored as type \'%s\' is unsupported" % mode
-            )
-
-        # noinspection SpellCheckingInspection
-        if text['byteord'] == '1,2,3,4' or text['byteord'] == '1,2':
-            order = '<'
-        elif text['byteord'] == '4,3,2,1' or text['byteord'] == '2,1':
-            order = '>'
-        else:
-            # noinspection SpellCheckingInspection
-            warn("unsupported byte order %s , using default @" % text['byteord'])
-            order = '@'
-            # from here on out we assume mode "l" (list)
-
-        if data_type.lower() == 'i':
-            # For int data we need to check the bit width and range values.
-            # The PnR value specifies the max value for the channel. This
-            # value is exclusive, e.g. a value of 1024 means the highest
-            # integer value allowed is 1023. Integer data needs to be
-            # bit-masked according to this max range value.
-            bit_width_by_channel = {}
-            max_range_by_channel = {}
-            for i in range(1, int(text['par']) + 1):
-                bit_width_by_channel[i] = int(text['p%db' % i])
-
-                # Need to verify the value is a power of 2
-                tmp_max_range = int(text['p%dr' % i])
-                max_range_by_channel[i] = _next_power_of_2(tmp_max_range)
-
-            data = self.__parse_int_data(
-                offset,
-                start,
-                stop,
-                bit_width_by_channel,
-                max_range_by_channel,
-                order
-            )
-        else:
-            data = self.__parse_non_int_data(
-                offset,
-                start,
-                stop,
-                data_type.lower(),
-                order
-            )
-
-        return data
+        pass
 
     def __calc_data_item_count(self, start, stop, data_type_size):
         # calculate how much data to read in.
-        data_sect_size = stop - start + 1
-        data_mod = data_sect_size % data_type_size
-
-        if data_mod > 0:
-            # Some FCS files incorrectly report the location of the last data byte
-            # as the last byte exclusive of the data section rather than the last
-            # byte inclusive of the data section. This means the stop location will
-            # be off by +1. Technically, this is an invalid FCS file, but since
-            # it is so common, we will try to parse these files. For any discrepancy
-            # other than +1 we throw an error
-            if data_mod == 1 and self._ignore_offset:
-                # warn user that the offset is off
-                warn_msg = "FCS file %s reported incorrect data offset. " % self.name
-                warn_msg += "Attempting to parse data section, but event data should be "
-                warn_msg += "reviewed before trusting this file."
-                warn(warn_msg)
-
-                stop = stop - 1
-                data_sect_size = data_sect_size - 1
-            elif data_mod == 1 and not self._ignore_offset:
-                # attempt to close file handle before raising error
-                self._fh.close()
-
-                err_msg = "FCS file %s reports a data offset that is off by 1. " % self.name
-                err_msg += "Set `ignore_offset_error=True` to force reading in this file."
-                raise FCSParsingError(err_msg)
-            else:
-                # attempt to close file handle before raising error
-                self._fh.close()
-
-                raise FCSParsingError("Unable to determine the correct byte offsets for event data")
-
-        num_items = data_sect_size / data_type_size
-
-        return num_items, stop
+        pass
 
     def __parse_int_data(
             self,
@@ -479,202 +346,32 @@ class FlowData(object):
             order
     ):
         """Parse out and return integer list data from FCS file"""
-
-        if reduce(and_, [item in [8, 16, 32] for item in bit_width_lut.values()]):
-            # Determine if we have uniform bit width values for all parameters.
-            # If so, use array.array for much faster parsing
-            if len(set(bit_width_lut.values())) == 1:
-                # We do have a uniform bit width, grab the 1st value to
-                # determine the number of actual events
-                bit_width = list(bit_width_lut.values())[0]
-                data_type_size = bit_width / 8
-                num_items, stop = self.__calc_data_item_count(start, stop, data_type_size)
-
-                # Here, we're reading the initial data array, but some channel
-                # data may still need bit-masking correction using max range
-                self._fh.seek(offset + start)
-                tmp = array.array(self.__format_integer(bit_width))
-                tmp.fromfile(self._fh, int(num_items))
-                if order == '>':
-                    tmp.byteswap()
-
-                # If any bits higher shall be
-                # ignored using a bit mask. If the PnR value is not a power
-                # of 2, then the next power of 2 shall be used.
-                if any(2 ** bit_width_lut[c] > max_range_lut[c] for
-                       c in bit_width_lut.keys()):
-
-                    amount_data_points = int(num_items / len(max_range_lut))
-                    
-                    # Create bit mask array matching length of our data array,
-                    # with values for every position being the max range value.
-                    bit_mask = array.array(
-                        self.__format_integer(bit_width),
-                        [mr - 1 for mr in max_range_lut.values()] * amount_data_points
-                    )
-                    new_tmp = array.array(self.__format_integer(bit_width))
-                    new_tmp.frombytes(bytes(map(lambda a, b: a & b, tmp.tobytes(), bit_mask.tobytes())))
-                    tmp = new_tmp
-            else:
-                # parameter sizes are different
-                # e.g. 8, 8, 16, 8, 32 ...
-                # can't use array for heterogeneous bit widths
-                # TODO: Now that we have NumPy as a dependency, investigate whether
-                #       using NumPy arrays can speed this up.
-                tmp = self.__extract_var_length_int(
-                    bit_width_lut,
-                    max_range_lut,
-                    offset,
-                    order,
-                    start,
-                    stop
-                )
-
-        else:  # non-standard bit width...  Does this happen?
-            warn('Non-standard bit width for data segments')
-            return None
-
-        return tmp
+        pass
 
     def __extract_var_length_int(self, bit_width_by_channel, max_range_by_channel, 
                                  offset, order, start, stop):
-        data_format = order
-        for cur_width in bit_width_by_channel.values():
-            data_format += '%s' % self.__format_integer(cur_width)
-
-        # array module doesn't have a function to heterogeneous bit widths,
-        # so fall back to the slower unpack approach
-        tuple_tmp = iter_unpack(data_format, self.__read_bytes(offset, start, stop))
-        if any(2**bit_width_by_channel[c] > max_range_by_channel[c] for 
-               c in bit_width_by_channel.keys()):
-            tmp = []
-            for data_tuple in tuple_tmp:
-                for channel, max_range in max_range_by_channel.items():
-                    tmp.append(data_tuple[channel-1] % max_range)
-        else:
-            tmp = [ti for t in tuple_tmp for ti in t]
-        
-        return tmp
+        pass
 
     def __parse_non_int_data(self, offset, start, stop, data_type, order):
         """Parse out and return float or ASCII list data from FCS file"""
-        data_type_size = calcsize(data_type)
-        num_items, stop = self.__calc_data_item_count(start, stop, data_type_size)
-
-        self._fh.seek(offset + start)
-        tmp = array.array(data_type)
-        tmp.fromfile(self._fh, int(num_items))
-        if order == '>':
-            tmp.byteswap()
-        return tmp
+        pass
 
     @staticmethod
     def __parse_pairs(text):
         """return key/value pairs from a delimited string"""
-        delimiter = text[0]
-
-        if delimiter == r'|':
-            delimiter = r'\|'
-        elif delimiter == r'\a'[0]:  # test for delimiter being \
-            delimiter = '\\\\'  # regex will require it to be \\
-        elif delimiter == r'*':
-            delimiter = r'\*'
-
-        tmp = text[1:-1].replace('$', '')
-        # match the delimited character unless it's doubled
-        regex = re.compile('(?<=[^%s])%s(?!%s)' % (
-            delimiter, delimiter, delimiter))
-        tmp = regex.split(tmp)
-        return dict(
-            zip(
-                [x.lower().replace(
-                    delimiter + delimiter, delimiter) for x in tmp[::2]],
-                [x.replace(delimiter + delimiter, delimiter) for x in tmp[1::2]]
-            )
-        )
+        pass
 
     @staticmethod
     def __format_integer(b):
         """return binary format of an integer"""
-        if b == 8:
-            return 'B'
-        elif b == 16:
-            return 'H'
-        elif b == 32:
-            return 'I'
-        else:
-            raise FCSParsingError(
-                "Invalid integer bit size (%d) for event data. Compatible sizes are 8, 16, & 32." % b
-            )
+        pass
 
     def __extract_channel_metadata(self):
         """
         Returns a dictionary of channels, with key as channel number
         and value is a dictionary of the PnN and PnS text
         """
-        channels = dict()
-
-        # Find the required PnN values in the metadata so we know how many channels
-        # there are in the FCS file.
-        regex_pnn = re.compile(r"^p(\d+)n$", re.IGNORECASE)
-
-        # Search through all metadata keys once to find the PnN values
-        for i in self.text.keys():
-            match = regex_pnn.match(i)
-            if not match:
-                continue
-
-            channel_num = int(match.groups()[0])
-            channels[channel_num] = dict()
-
-            channels[channel_num]['pnn'] = self.text[match.group()]
-
-
-        # Now iterate through the known channels to find the fields:
-        #     PnE: amplification type for log/lin scale (required)
-        #     PnG: channel gain (optional)
-        #     PnR: maximum data range (required)
-        #     PnS: alternate channel labels (optional)
-        for chan_num, chan_dict in channels.items():
-            # PnS is optional
-            if 'p%ds' % chan_num in self.text:
-                chan_dict['pns'] = self.text['p%ds' % chan_num]
-            else:
-                # empty string if not present
-                chan_dict['pns'] = ''
-
-            # PnE specifies whether the parameter data is stored in on linear or log scale
-            # and includes 2 values: (f1, f2)
-            # where:
-            #     f1 is the number of log decades (valid values are f1 >= 0)
-            #     f2 is the value to use for log(0) (valid values are f2 >= 0)
-            # Note for log scale, both values must be > 0
-            # linear = (0, 0)
-            # log    = (f1 > 0, f2 > 0)
-            if 'p%de' % chan_num in self.text:
-                (decades, log0) = [
-                    float(x) for x in self.text['p%de' % chan_num].split(',')
-                ]
-                if log0 == 0 and decades != 0:
-                    log0 = 1.0  # FCS std states to use 1.0 for invalid 0 value
-
-                chan_dict['pne'] = (decades, log0)
-            else:
-                # PnE is required so should be there, but if not
-                # set to linear
-                chan_dict['pne'] = (0.0, 0.0)
-
-            # PnG is optional, value is a float
-            if 'p%dg' % chan_num in self.text:
-                chan_dict['png'] = float(self.text['p%dg' % chan_num])
-            else:
-                # assumed 1.0 if absent
-                chan_dict['png'] = 1.0
-
-            # PnR is required
-            chan_dict['pnr'] = float(self.text['p%dr' % chan_num])
-
-        return channels
+        pass
 
     def as_array(self, preprocess=True):
         """
@@ -687,50 +384,7 @@ class FlowData(object):
 
         :return: NumPy array of 2-D event data
         """
-        # Start processing the event data. Ensure events are double precision
-        # because pre-processing will convert all events (even integer data types)
-        # to floating point. This precision is needed for accurate downstream
-        # analysis (e.g. gating results).
-        tmp_events = np.reshape(
-            np.array(self.events, dtype=np.float64),
-            (-1, self.channel_count)
-        )
-
-        if preprocess:
-            # Event data must be scaled according to channel gain, as well
-            # as corrected for proper lin/log display, and the time channel
-            # scaled by the 'timestep' keyword value (if present).
-            # We'll start with the time channel.
-            if 'timestep' in self.text and self.time_index is not None:
-                try:
-                    time_step = float(self.text['timestep'])
-                except ValueError:
-                    # Some FCS files contain an empty string or whitespace values
-                    # for the 'timestep' keyword. In these cases, set to 1.0
-                    if self.text['timestep'].strip() == '':
-                        time_step = 1.0
-                    else:
-                        raise ValueError(f"Timestep value should be a float value but found the value '{self.text['timestep']}'")
-                tmp_events[:, self.time_index] = tmp_events[:, self.time_index] * time_step
-
-            # Process channels
-            # For channel data stored on logarithmic scale will get converted
-            # to a linear scale. For channel's stored with amplified data, where
-            # gain (PnG) is != 1.0 (or zero, since it's equivalent to no gain).
-            for chan_num, chan_dict in self.channels.items():
-                # Note that keys are channel numbers, not indices
-                chan_idx = chan_num - 1
-                (chan_decades, chan_log0) = chan_dict['pne']
-                chan_range = chan_dict['pnr']
-                chan_gain = chan_dict['png']
-
-                if chan_decades > 0:
-                    tmp_events[:, chan_idx] = (10 ** (chan_decades * tmp_events[:, chan_idx] / chan_range)) * chan_log0
-
-                if chan_gain != 1.0 and chan_gain != 0:
-                    tmp_events[:, chan_idx] = tmp_events[:, chan_idx] / chan_gain
-
-        return tmp_events
+        pass
 
     def write_fcs(self, filename, metadata=None):
         """
@@ -748,75 +402,4 @@ class FlowData(object):
         :param metadata: an optional dictionary for adding metadata keywords/values
         :return: None
         """
-        if self.events is None:
-            raise AttributeError(
-                "FlowData instance does not contain event data. This might"
-                "occur if the FCS file was read with the only_text=True option."
-            )
-
-        if metadata is None:
-            metadata = {}
-
-            # by default, we'll add the $cyt, $date, & $spillover (or $spill) metadata
-            if 'spillover' in self.text:
-                metadata['spillover'] = self.text['spillover']
-            elif 'spill' in self.text:
-                metadata['spillover'] = self.text['spill']
-
-            if 'date' in self.text:
-                metadata['date'] = self.text['date']
-
-            if 'cyt' in self.text:
-                metadata['cyt'] = self.text['cyt']
-
-            # TODO: we need to verify if other PnX sets
-            #  need to be included (esp. PnG) since this
-            #  method will write out the unprocessed events,
-            #  these values may need to be preserved.
-
-            # copy PnR values from file
-            for i, value in enumerate(self.pnr_values):
-                # Use channel numbers and not indices
-                chan_num = i + 1
-                metadata['P%dR' % chan_num] = str(value)
-
-        # Need to check the data type. If not 'F', then
-        # we need to preprocess events b/c the create_fcs
-        # function only writes 'F'. For non-float data,
-        # stored channel data can have lin/log (PnE)
-        # scaling. Preprocessing the event data allows
-        # correct re-interpretation of events in the
-        # output file without downstream readers needing
-        # to re-do any scaling.
-        if self.data_type != 'F':
-            # get preprocessed events & flatten
-            events = self.as_array().flatten()
-
-            # copy metadata to make necessary edits
-            metadata = copy.deepcopy(metadata)
-
-            # change datatype to 'F'
-            metadata['datatype'] = 'F'
-
-            # replace PnE to linear, i.e. (0, 0)
-            # replace the PnG to 1.0
-            # remove timestep.
-            for chan_num in self.channels.keys():
-                metadata['P%dE' % chan_num] = '0,0'  # linear
-                metadata['P%dG' % chan_num] = '1.0'  # no gain
-
-            # remove timestep if present
-            if 'timestep' in metadata:
-                metadata.pop('timestep')
-        else:
-            events = self.events
-
-        fh = open(filename, 'wb')
-        fh = create_fcs(
-            fh,
-            events,
-            self.pnn_labels,
-            opt_channel_names=self.pns_labels,
-            metadata_dict=metadata
-        )
-        fh.close()
+        pass
